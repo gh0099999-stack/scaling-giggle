@@ -1,0 +1,1201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Math Battle VR</title>
+    
+    <!-- External Libraries -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    
+    <!-- MediaPipe Libraries -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Fredoka+One&family=Nunito:wght@400;700;900&display=swap');
+
+        :root {
+            --red-team: #ff4757;
+            --blue-team: #1e90ff;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Nunito', sans-serif;
+            background-color: #1a1a2e;
+            color: white;
+            user-select: none;
+        }
+
+        h1, h2, h3, .title-font {
+            font-family: 'Fredoka One', cursive;
+        }
+
+        /* Glassmorphism Styles */
+        .glass {
+            background: rgba(255, 255, 255, 0.15);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3);
+        }
+
+        .glass-panel {
+            background: rgba(20, 20, 40, 0.7);
+            backdrop-filter: blur(16px);
+            border: 2px solid rgba(255, 255, 255, 0.1);
+            border-radius: 24px;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+        }
+
+        .glass-card {
+            background: linear-gradient(135deg, rgba(255,255,255,0.2) 0%, rgba(255,255,255,0.05) 100%);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255,255,255,0.3);
+            border-radius: 16px;
+        }
+
+        /* Video / Canvas Layers */
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        #webcam-video {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1); /* Mirror view */
+            opacity: 0; /* Hidden, canvas will draw it */
+        }
+
+        #game-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 10;
+        }
+
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 20;
+            pointer-events: none; /* Let clicks pass to canvas if needed */
+        }
+
+        .pointer-events-auto {
+            pointer-events: auto;
+        }
+
+        /* Animated Background Gradients */
+        .bg-animate {
+            background: linear-gradient(-45deg, #ee7752, #e73c7e, #23a6d5, #23d5ab);
+            background-size: 400% 400%;
+            animation: gradientBG 15s ease infinite;
+        }
+
+        @keyframes gradientBG {
+            0% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+            100% { background-position: 0% 50%; }
+        }
+
+        /* Buttons */
+        .btn-3d {
+            transition: all 0.1s;
+            box-shadow: 0 6px 0 rgba(0,0,0,0.2);
+        }
+        .btn-3d:active {
+            transform: translateY(6px);
+            box-shadow: 0 0 0 rgba(0,0,0,0.2);
+        }
+        
+        .selected-btn {
+            border: 4px solid #fff;
+            transform: scale(1.05);
+            box-shadow: 0 0 20px rgba(255,255,255,0.6);
+        }
+
+        /* Animations */
+        @keyframes pop {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.2); }
+            100% { transform: scale(1); }
+        }
+        .animate-pop { animation: pop 0.3s ease-out; }
+
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-10px); }
+            50% { transform: translateX(10px); }
+            75% { transform: translateX(-10px); }
+        }
+        .animate-shake { animation: shake 0.4s ease-in-out; }
+
+        @keyframes float {
+            0% { transform: translateY(0px); }
+            50% { transform: translateY(-10px); }
+            100% { transform: translateY(0px); }
+        }
+        .animate-float { animation: float 3s ease-in-out infinite; }
+
+        /* Split Screen Line */
+        .split-line {
+            position: absolute;
+            left: 50%;
+            top: 0;
+            bottom: 0;
+            width: 4px;
+            background: linear-gradient(to bottom, transparent, rgba(255,255,255,0.5), transparent);
+            transform: translateX(-50%);
+            z-index: 15;
+            border-radius: 2px;
+        }
+
+        /* Scrollbar for history */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: rgba(0,0,0,0.1); border-radius: 4px; }
+        ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.3); border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.5); }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <!-- Camera feed (hidden, used as source for canvas) -->
+    <video id="webcam-video" autoplay playsinline></video>
+    
+    <!-- Main Render Canvas -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- UI Overlay Layer -->
+    <div id="ui-layer" class="flex flex-col justify-center items-center">
+        
+        <!-- MAIN MENU -->
+        <div id="screen-menu" class="pointer-events-auto absolute inset-0 flex flex-col justify-center items-center bg-animate z-50">
+            <h1 class="text-6xl md:text-8xl title-font text-white drop-shadow-lg mb-4 text-center">
+                Math Battle VR<br>
+                <span class="text-3xl md:text-5xl text-yellow-300">การแข่งขันคณิตศาสตร์ด้วยร่างกาย</span>
+            </h1>
+            <p class="text-xl mb-12 animate-float">ใช้นิ้วโป้งและนิ้วชี้จีบเพื่อหยิบผลไม้ที่ถูกต้อง ไปใส่ในตะกร้าของคุณ!</p>
+            
+            <div class="flex flex-col gap-6 w-full max-w-md px-6">
+                <button onclick="uiManager.showScreen('setup')" class="btn-3d bg-gradient-to-r from-green-400 to-emerald-500 text-white font-bold py-4 px-8 rounded-full text-2xl title-font">
+                    <i class="fas fa-play mr-2"></i> START GAME
+                </button>
+                <button onclick="uiManager.showScreen('history')" class="btn-3d bg-gradient-to-r from-purple-500 to-indigo-600 text-white font-bold py-4 px-8 rounded-full text-2xl title-font">
+                    <i class="fas fa-history mr-2"></i> HISTORY
+                </button>
+                <button onclick="uiManager.showScreen('settings')" class="btn-3d bg-gradient-to-r from-gray-500 to-gray-700 text-white font-bold py-4 px-8 rounded-full text-2xl title-font">
+                    <i class="fas fa-cog mr-2"></i> SETTINGS
+                </button>
+            </div>
+            
+            <div id="loading-tracker" class="mt-8 text-yellow-300 font-bold bg-black/50 px-6 py-2 rounded-full hidden">
+                <i class="fas fa-spinner fa-spin mr-2"></i> Initializing AI Camera Tracker...
+            </div>
+        </div>
+
+        <!-- SETUP SCREEN -->
+        <div id="screen-setup" class="pointer-events-auto absolute inset-0 flex flex-col justify-center items-center bg-gray-900/90 z-50 hidden">
+            <div class="glass-panel p-8 w-11/12 max-w-4xl flex flex-col items-center">
+                <h2 class="text-4xl title-font mb-8 text-yellow-400">Match Setup</h2>
+                
+                <div class="flex flex-col md:flex-row gap-8 w-full mb-8">
+                    <!-- Red Team -->
+                    <div class="flex-1 bg-red-500/20 p-6 rounded-2xl border border-red-500/50">
+                        <h3 class="text-2xl title-font text-red-400 mb-4 text-center">LEFT: RED TEAM</h3>
+                        <input type="text" id="input-red-name" placeholder="Red Team Name" class="w-full bg-black/50 border-2 border-red-400 rounded-xl p-3 text-white text-center text-xl focus:outline-none focus:border-white">
+                    </div>
+                    
+                    <div class="flex items-center justify-center text-4xl title-font text-gray-400">VS</div>
+
+                    <!-- Blue Team -->
+                    <div class="flex-1 bg-blue-500/20 p-6 rounded-2xl border border-blue-500/50">
+                        <h3 class="text-2xl title-font text-blue-400 mb-4 text-center">RIGHT: BLUE TEAM</h3>
+                        <input type="text" id="input-blue-name" placeholder="Blue Team Name" class="w-full bg-black/50 border-2 border-blue-400 rounded-xl p-3 text-white text-center text-xl focus:outline-none focus:border-white">
+                    </div>
+                </div>
+
+                <!-- Game Options -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-8 w-full mb-8">
+                    <div>
+                        <h4 class="text-xl font-bold mb-3">Select Subject</h4>
+                        <div class="grid grid-cols-2 gap-3" id="subject-btns">
+                            <button class="btn-setup bg-gray-700 p-3 rounded-lg font-bold" data-type="subject" data-val="addition">➕ Addition</button>
+                            <button class="btn-setup bg-gray-700 p-3 rounded-lg font-bold" data-type="subject" data-val="subtraction">➖ Subtraction</button>
+                            <button class="btn-setup bg-gray-700 p-3 rounded-lg font-bold" data-type="subject" data-val="multiplication">✖ Multiplication</button>
+                            <button class="btn-setup bg-gray-700 p-3 rounded-lg font-bold" data-type="subject" data-val="division">➗ Division</button>
+                            <button class="btn-setup bg-gray-700 p-3 rounded-lg font-bold col-span-2" data-type="subject" data-val="mixed">🎲 Mixed All</button>
+                        </div>
+                    </div>
+                    
+                    <div>
+                        <h4 class="text-xl font-bold mb-3">Select Grade Level</h4>
+                        <div class="grid grid-cols-3 gap-3" id="grade-btns">
+                            <button class="btn-setup bg-gray-700 p-3 rounded-lg font-bold" data-type="grade" data-val="1">Grade 1</button>
+                            <button class="btn-setup bg-gray-700 p-3 rounded-lg font-bold" data-type="grade" data-val="2">Grade 2</button>
+                            <button class="btn-setup bg-gray-700 p-3 rounded-lg font-bold" data-type="grade" data-val="3">Grade 3</button>
+                            <button class="btn-setup bg-gray-700 p-3 rounded-lg font-bold" data-type="grade" data-val="4">Grade 4</button>
+                            <button class="btn-setup bg-gray-700 p-3 rounded-lg font-bold" data-type="grade" data-val="5">Grade 5</button>
+                            <button class="btn-setup bg-gray-700 p-3 rounded-lg font-bold" data-type="grade" data-val="6">Grade 6</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="flex gap-4">
+                    <button onclick="uiManager.showScreen('menu')" class="btn-3d bg-gray-600 text-white font-bold py-3 px-8 rounded-full text-xl">Cancel</button>
+                    <button onclick="game.startMatch()" class="btn-3d bg-green-500 text-white font-bold py-3 px-8 rounded-full text-xl title-font">READY TO FIGHT!</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- HISTORY SCREEN -->
+        <div id="screen-history" class="pointer-events-auto absolute inset-0 flex flex-col justify-center items-center bg-gray-900/90 z-50 hidden">
+            <!-- history elements ... -->
+            <div class="glass-panel p-8 w-11/12 max-w-5xl h-5/6 flex flex-col">
+                <div class="flex justify-between items-center mb-6">
+                    <h2 class="text-4xl title-font text-purple-400">Match History</h2>
+                    <button onclick="uiManager.showScreen('menu')" class="bg-gray-700 hover:bg-gray-600 rounded-full w-12 h-12 flex items-center justify-center"><i class="fas fa-times text-xl"></i></button>
+                </div>
+                
+                <div class="flex-1 overflow-y-auto bg-black/30 rounded-xl p-4 mb-6">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="text-gray-400 border-b border-gray-700">
+                                <th class="p-3">Date</th>
+                                <th class="p-3">Red Team</th>
+                                <th class="p-3">Blue Team</th>
+                                <th class="p-3">Settings</th>
+                                <th class="p-3">Winner</th>
+                                <th class="p-3">Score</th>
+                            </tr>
+                        </thead>
+                        <tbody id="history-table-body">
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="flex justify-between items-center">
+                    <button onclick="historyManager.clearHistory()" class="bg-red-500 hover:bg-red-600 text-white px-6 py-2 rounded-lg font-bold"><i class="fas fa-trash mr-2"></i> Clear History</button>
+                    <div class="flex gap-4">
+                        <button onclick="historyManager.exportCSV()" class="bg-blue-500 hover:bg-blue-600 text-white px-6 py-2 rounded-lg font-bold"><i class="fas fa-file-csv mr-2"></i> Export CSV</button>
+                        <button onclick="historyManager.exportJSON()" class="bg-yellow-600 hover:bg-yellow-700 text-white px-6 py-2 rounded-lg font-bold"><i class="fas fa-file-code mr-2"></i> Export JSON</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- SETTINGS SCREEN -->
+        <div id="screen-settings" class="pointer-events-auto absolute inset-0 flex flex-col justify-center items-center bg-gray-900/90 z-50 hidden">
+            <div class="glass-panel p-8 w-11/12 max-w-lg flex flex-col items-center">
+                <h2 class="text-4xl title-font mb-8 text-gray-200">Settings</h2>
+                
+                <div class="w-full space-y-6 mb-8">
+                    <div class="flex justify-between items-center bg-black/30 p-4 rounded-xl">
+                        <span class="text-xl font-bold"><i class="fas fa-music mr-2"></i> Background Music</span>
+                        <label class="relative inline-flex items-center cursor-pointer">
+                            <input type="checkbox" id="toggle-bgm" class="sr-only peer" checked onchange="audioManager.toggleBGM()">
+                            <div class="w-14 h-7 bg-gray-600 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-6 after:w-6 after:transition-all peer-checked:bg-green-500"></div>
+                        </label>
+                    </div>
+                    
+                    <div class="flex justify-between items-center bg-black/30 p-4 rounded-xl">
+                        <span class="text-xl font-bold"><i class="fas fa-volume-up mr-2"></i> Sound Effects</span>
+                        <label class="relative inline-flex items-center cursor-pointer">
+                            <input type="checkbox" id="toggle-sfx" class="sr-only peer" checked onchange="audioManager.toggleSFX()">
+                            <div class="w-14 h-7 bg-gray-600 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-6 after:w-6 after:transition-all peer-checked:bg-green-500"></div>
+                        </label>
+                    </div>
+
+                    <div class="flex justify-between items-center bg-black/30 p-4 rounded-xl">
+                        <span class="text-xl font-bold"><i class="fas fa-expand mr-2"></i> Fullscreen</span>
+                        <button onclick="toggleFullscreen()" class="bg-blue-500 px-4 py-2 rounded-lg font-bold">Toggle</button>
+                    </div>
+                </div>
+
+                <button onclick="uiManager.showScreen('menu')" class="btn-3d bg-gray-600 text-white font-bold py-3 px-12 rounded-full text-xl">Back</button>
+            </div>
+        </div>
+
+        <!-- IN-GAME UI OVERLAY -->
+        <div id="screen-game" class="pointer-events-none absolute inset-0 w-full h-full hidden flex-col justify-between">
+            <div class="split-line"></div>
+            
+            <!-- Top Scoreboard (Shrunk as requested) -->
+            <div class="flex justify-between items-start w-full p-2 md:p-4 z-20">
+                <!-- Red Score -->
+                <div class="glass p-2 md:p-3 rounded-xl flex flex-col items-center min-w-[90px] md:min-w-[120px] border-b-4 border-red-500 shadow-[0_0_15px_rgba(255,0,0,0.5)]">
+                    <span id="ui-red-name" class="text-xs md:text-sm font-bold text-red-200">RED</span>
+                    <span id="ui-red-score" class="text-2xl md:text-4xl title-font text-white drop-shadow-md">0</span>
+                    <div id="ui-red-combo" class="text-yellow-300 font-bold text-[10px] md:text-xs h-4 transition-all duration-300 transform scale-0">Combo x3!</div>
+                </div>
+
+                <!-- Center Top Buttons -->
+                <div class="flex gap-2 pointer-events-auto mt-1">
+                    <button onclick="game.pause()" class="glass w-8 h-8 md:w-10 md:h-10 rounded-full flex items-center justify-center hover:bg-white/20 transition"><i class="fas fa-pause text-sm"></i></button>
+                    <button onclick="audioManager.toggleMuteMaster()" class="glass w-8 h-8 md:w-10 md:h-10 rounded-full flex items-center justify-center hover:bg-white/20 transition"><i id="icon-mute" class="fas fa-volume-up text-sm"></i></button>
+                </div>
+
+                <!-- Blue Score -->
+                <div class="glass p-2 md:p-3 rounded-xl flex flex-col items-center min-w-[90px] md:min-w-[120px] border-b-4 border-blue-500 shadow-[0_0_15px_rgba(0,100,255,0.5)]">
+                    <span id="ui-blue-name" class="text-xs md:text-sm font-bold text-blue-200">BLUE</span>
+                    <span id="ui-blue-score" class="text-2xl md:text-4xl title-font text-white drop-shadow-md">0</span>
+                    <div id="ui-blue-combo" class="text-yellow-300 font-bold text-[10px] md:text-xs h-4 transition-all duration-300 transform scale-0">Combo x3!</div>
+                </div>
+            </div>
+
+            <!-- Bottom Question Card -->
+            <div class="w-full flex justify-center pb-8 z-20">
+                <div class="glass-card px-10 py-4 rounded-3xl border-4 border-yellow-400 shadow-[0_0_30px_rgba(255,215,0,0.6)] transform hover:scale-105 transition duration-300 text-center animate-float">
+                    <p class="text-gray-300 font-bold text-sm mb-1" id="ui-question-desc">Grade 1 • Addition</p>
+                    <h2 id="ui-question-text" class="text-5xl md:text-7xl title-font text-white drop-shadow-[0_4px_4px_rgba(0,0,0,0.8)]">10 + 5 = ?</h2>
+                </div>
+            </div>
+        </div>
+
+        <!-- PAUSE/END OVERLAY -->
+        <div id="screen-overlay" class="pointer-events-auto absolute inset-0 flex flex-col justify-center items-center bg-black/80 z-[60] hidden">
+            <div id="overlay-content" class="glass-panel p-10 flex flex-col items-center text-center max-w-xl">
+                <!-- Populated by JS -->
+            </div>
+        </div>
+
+    </div>
+</div>
+
+<script>
+    // Config
+    const GAME_WIN_SCORE = 100;
+    const SCORE_CORRECT = 10;
+    const SCORE_WRONG = -10;
+    const COMBO_THRESHOLD = 5;
+    const COMBO_BONUS = 20;
+
+    // Game State variables
+    let state = {
+        current: 'MENU', 
+        setup: {
+            redName: 'Red Team',
+            blueName: 'Blue Team',
+            subject: 'addition',
+            grade: 1
+        },
+        play: {
+            redScore: 0,
+            blueScore: 0,
+            redStreak: 0,
+            blueStreak: 0,
+            currentQuestion: null,
+            fruits: [], // Changed from bubbles to fruits
+            particles: []
+        },
+        cameraReady: false,
+        handsDetected: [],
+        lastTime: 0
+    };
+
+    // Baskets coordinates updated dynamically on resize
+    const baskets = {
+        left: { x: 0, y: 0, r: 80, team: 'red' },
+        right: { x: 0, y: 0, r: 80, team: 'blue' }
+    };
+
+    // DOM Elements
+    const canvas = document.getElementById('game-canvas');
+    const ctx = canvas.getContext('2d');
+    const videoElement = document.getElementById('webcam-video');
+
+    function resizeCanvas() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+        
+        // Setup Baskets at bottom corners (above the question card)
+        let bY = canvas.height - 120; // safe zone from bottom
+        let bR = Math.min(canvas.width, canvas.height) * 0.12;
+        if(bR < 60) bR = 60;
+        if(bR > 100) bR = 100;
+
+        baskets.left = { x: canvas.width * 0.15, y: bY, r: bR, team: 'red' };
+        baskets.right = { x: canvas.width * 0.85, y: bY, r: bR, team: 'blue' };
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    class AudioManager {
+        constructor() {
+            this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+            this.bgmEnabled = true;
+            this.sfxEnabled = true;
+            this.isMuted = false;
+            this.bgmOscillator = null;
+            this.bgmGain = null;
+            this.bgmInterval = null;
+            this.notes = [261.63, 329.63, 392.00, 523.25]; // C E G C
+            this.noteIndex = 0;
+        }
+
+        resume() {
+            if (this.ctx.state === 'suspended') this.ctx.resume();
+        }
+
+        playTone(freq, type, duration, vol = 0.1) {
+            if (!this.sfxEnabled || this.isMuted) return;
+            this.resume();
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+            
+            gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
+            
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start();
+            osc.stop(this.ctx.currentTime + duration);
+        }
+
+        playPop() { this.playTone(800, 'sine', 0.1, 0.1); }
+        playGrab() { this.playTone(400, 'sine', 0.1, 0.05); }
+        playDrop() { this.playTone(300, 'triangle', 0.15, 0.05); }
+        playCorrect() { 
+            this.playTone(600, 'sine', 0.1, 0.1); 
+            setTimeout(() => this.playTone(800, 'sine', 0.3, 0.15), 100); 
+        }
+        playWrong() { 
+            this.playTone(150, 'sawtooth', 0.3, 0.1); 
+            setTimeout(() => this.playTone(100, 'sawtooth', 0.4, 0.1), 150); 
+        }
+        playVictory() {
+            const notes = [440, 554.37, 659.25, 880];
+            notes.forEach((freq, i) => {
+                setTimeout(() => this.playTone(freq, 'square', 0.3, 0.1), i * 150);
+            });
+            setTimeout(() => this.playTone(880, 'square', 0.8, 0.15), notes.length * 150);
+        }
+
+        startBGM() {
+            if (!this.bgmEnabled || this.isMuted) return;
+            this.resume();
+            this.stopBGM();
+            this.bgmInterval = setInterval(() => {
+                if (this.ctx.state !== 'running') return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(this.notes[this.noteIndex], this.ctx.currentTime);
+                gain.gain.setValueAtTime(0.02, this.ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.2);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start();
+                osc.stop(this.ctx.currentTime + 0.2);
+                this.noteIndex = (this.noteIndex + 1) % this.notes.length;
+            }, 300);
+        }
+
+        stopBGM() {
+            if (this.bgmInterval) clearInterval(this.bgmInterval);
+        }
+
+        toggleBGM() { this.bgmEnabled = document.getElementById('toggle-bgm').checked; if(!this.bgmEnabled) this.stopBGM(); else if(state.current === 'PLAYING') this.startBGM();}
+        toggleSFX() { this.sfxEnabled = document.getElementById('toggle-sfx').checked; }
+        toggleMuteMaster() {
+            this.isMuted = !this.isMuted;
+            document.getElementById('icon-mute').className = this.isMuted ? 'fas fa-volume-mute' : 'fas fa-volume-up';
+            if(this.isMuted) this.stopBGM(); else if(state.current === 'PLAYING') this.startBGM();
+        }
+    }
+    const audioManager = new AudioManager();
+
+    const MathEngine = {
+        getRandomInt: (min, max) => Math.floor(Math.random() * (max - min + 1)) + min,
+        
+        generateQuestion: function(subject, grade) {
+            let num1, num2, answer, operatorStr;
+            let actualSubject = subject;
+            
+            if (subject === 'mixed') {
+                const subs = ['addition', 'subtraction', 'multiplication', 'division'];
+                actualSubject = subs[Math.floor(Math.random() * subs.length)];
+            }
+
+            switch(actualSubject) {
+                case 'addition':
+                    operatorStr = '+';
+                    if (grade === 1) { num1 = this.getRandomInt(1, 10); num2 = this.getRandomInt(1, 10); }
+                    else if (grade === 2) { num1 = this.getRandomInt(10, 50); num2 = this.getRandomInt(10, 50); }
+                    else if (grade === 3) { num1 = this.getRandomInt(50, 500); num2 = this.getRandomInt(50, 500); }
+                    else { num1 = this.getRandomInt(100, 1000); num2 = this.getRandomInt(100, 1000); }
+                    answer = num1 + num2;
+                    break;
+                case 'subtraction':
+                    operatorStr = '-';
+                    if (grade === 1) { num1 = this.getRandomInt(5, 20); num2 = this.getRandomInt(1, num1); }
+                    else if (grade === 2) { num1 = this.getRandomInt(20, 100); num2 = this.getRandomInt(1, num1); }
+                    else if (grade === 3) { num1 = this.getRandomInt(100, 999); num2 = this.getRandomInt(10, num1); }
+                    else { num1 = this.getRandomInt(500, 2000); num2 = this.getRandomInt(100, num1); }
+                    answer = num1 - num2;
+                    break;
+                case 'multiplication':
+                    operatorStr = '×';
+                    if (grade <= 2) { num1 = this.getRandomInt(1, 5); num2 = this.getRandomInt(1, 5); }
+                    else if (grade === 3) { num1 = this.getRandomInt(2, 12); num2 = this.getRandomInt(2, 12); }
+                    else if (grade === 4) { num1 = this.getRandomInt(10, 50); num2 = this.getRandomInt(2, 9); }
+                    else { num1 = this.getRandomInt(10, 99); num2 = this.getRandomInt(10, 99); }
+                    answer = num1 * num2;
+                    break;
+                case 'division':
+                    operatorStr = '÷';
+                    let divAns;
+                    if (grade <= 2) { num2 = this.getRandomInt(1, 5); divAns = this.getRandomInt(1, 5); }
+                    else if (grade === 3) { num2 = this.getRandomInt(2, 12); divAns = this.getRandomInt(2, 12); }
+                    else if (grade === 4) { num2 = this.getRandomInt(2, 9); divAns = this.getRandomInt(10, 50); }
+                    else { num2 = this.getRandomInt(10, 50); divAns = this.getRandomInt(10, 50); }
+                    num1 = num2 * divAns;
+                    answer = divAns;
+                    break;
+            }
+
+            let options = new Set([answer]);
+            while(options.size < 4) {
+                let offset = this.getRandomInt(-10, 10);
+                if (offset === 0) offset = 1;
+                let fake = answer + offset;
+                if (actualSubject === 'multiplication' || actualSubject === 'division') {
+                     fake = answer + this.getRandomInt(-2, 2) * num2; 
+                }
+                if (fake > 0) options.add(fake);
+                else options.add(answer + this.getRandomInt(1, 20));
+            }
+
+            let optionsArr = Array.from(options).sort(() => Math.random() - 0.5);
+
+            return {
+                text: `${num1} ${operatorStr} ${num2} = ?`,
+                answer: answer,
+                options: optionsArr
+            };
+        }
+    };
+
+    const FRUIT_EMOJIS = ['🍎', '🍌', '🍉', '🍇', '🍓', '🍊', '🍍', '🥭', '🥥', '🥝', '🍒', '🍑'];
+
+    class Fruit {
+        constructor(x, y, value, isCorrect, bounds) {
+            this.x = x;
+            this.y = y;
+            this.bounds = bounds;
+            
+            let speedMult = 1 + (state.setup.grade * 0.1);
+            this.vx = (Math.random() - 0.5) * 3 * speedMult;
+            this.vy = (Math.random() - 0.5) * 3 * speedMult;
+            
+            this.radius = Math.min(canvas.width, canvas.height) * 0.08; 
+            if(this.radius < 35) this.radius = 35;
+            if(this.radius > 70) this.radius = 70;
+            
+            this.value = value;
+            this.isCorrect = isCorrect;
+            this.emoji = FRUIT_EMOJIS[Math.floor(Math.random() * FRUIT_EMOJIS.length)];
+            
+            this.wobble = Math.random() * Math.PI * 2;
+            
+            // Grabbing State
+            this.heldBy = null; // Hand index
+            this.isPinchedThisFrame = false; 
+        }
+
+        update() {
+            if (this.heldBy === null) {
+                this.x += this.vx;
+                this.y += this.vy;
+                
+                // Bounce off boundaries softly
+                if (this.x - this.radius < this.bounds.minX) { this.x = this.bounds.minX + this.radius; this.vx *= -1; }
+                if (this.x + this.radius > this.bounds.maxX) { this.x = this.bounds.maxX - this.radius; this.vx *= -1; }
+                if (this.y - this.radius < this.bounds.minY) { this.y = this.bounds.minY + this.radius; this.vy *= -1; }
+                if (this.y + this.radius > this.bounds.maxY) { this.y = this.bounds.maxY - this.radius; this.vy *= -1; }
+            }
+        }
+
+        draw(ctx) {
+            this.wobble += (this.heldBy === null ? 0.05 : 0.1);
+            let currentRadius = this.radius + (this.heldBy !== null ? Math.sin(this.wobble) * 5 : 0);
+
+            ctx.save();
+            ctx.translate(this.x, this.y);
+            
+            // Drop shadow if held
+            if (this.heldBy !== null) {
+                ctx.shadowColor = 'rgba(0,0,0,0.5)';
+                ctx.shadowBlur = 15;
+                ctx.shadowOffsetY = 10;
+            } else {
+                ctx.shadowBlur = 0;
+            }
+            
+            // Draw Emoji
+            ctx.font = `${currentRadius * 1.5}px Arial`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(this.emoji, 0, 0);
+
+            // Draw Background Badge for readability
+            ctx.beginPath();
+            ctx.arc(0, 0, currentRadius * 0.55, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(255,255,255,0.85)';
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = '#333';
+            ctx.stroke();
+
+            // Text
+            ctx.fillStyle = '#000';
+            ctx.font = `bold ${currentRadius * 0.5}px 'Fredoka One'`;
+            ctx.shadowBlur = 0; // reset shadow for text
+            ctx.fillText(this.value, 0, 0);
+            
+            // Highlight ring if grabbed
+            if (this.heldBy !== null) {
+                ctx.beginPath();
+                ctx.arc(0, 0, currentRadius * 1.1, 0, Math.PI * 2);
+                ctx.strokeStyle = 'yellow';
+                ctx.lineWidth = 4;
+                ctx.setLineDash([5, 5]);
+                ctx.stroke();
+            }
+
+            ctx.restore();
+        }
+    }
+
+    class Particle {
+        constructor(x, y, color) {
+            this.x = x; this.y = y;
+            this.vx = (Math.random() - 0.5) * 15;
+            this.vy = (Math.random() - 0.5) * 15;
+            this.life = 1.0;
+            this.decay = Math.random() * 0.02 + 0.02;
+            this.color = color;
+            this.size = Math.random() * 8 + 4;
+        }
+        update() {
+            this.x += this.vx; this.y += this.vy;
+            this.vy += 0.5;
+            this.life -= this.decay;
+        }
+        draw(ctx) {
+            ctx.globalAlpha = Math.max(0, this.life);
+            ctx.fillStyle = this.color;
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, this.size, 0, Math.PI*2);
+            ctx.fill();
+            ctx.globalAlpha = 1.0;
+        }
+    }
+
+    class FloatingText {
+        constructor(x, y, text, color) {
+            this.x = x; this.y = y; this.text = text; this.color = color;
+            this.life = 1.0; this.vy = -2;
+        }
+        update() { this.y += this.vy; this.life -= 0.02; }
+        draw(ctx) {
+            ctx.globalAlpha = Math.max(0, this.life);
+            ctx.fillStyle = this.color;
+            ctx.font = "bold 40px 'Fredoka One'";
+            ctx.textAlign = "center";
+            ctx.shadowColor = 'black'; ctx.shadowBlur = 5;
+            ctx.fillText(this.text, this.x, this.y);
+            ctx.globalAlpha = 1.0;
+            ctx.shadowBlur = 0;
+        }
+    }
+
+    const tracker = {
+        hands: null,
+        camera: null,
+        
+        init: async function() {
+            document.getElementById('loading-tracker').classList.remove('hidden');
+            
+            this.hands = new Hands({locateFile: (file) => {
+                return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+            }});
+            
+            this.hands.setOptions({
+                maxNumHands: 4,
+                modelComplexity: 1,
+                minDetectionConfidence: 0.6,
+                minTrackingConfidence: 0.6
+            });
+            
+            this.hands.onResults((results) => {
+                state.handsDetected = results.multiHandLandmarks || [];
+            });
+
+            this.camera = new Camera(videoElement, {
+                onFrame: async () => {
+                    if (state.current === 'PLAYING') {
+                        await this.hands.send({image: videoElement});
+                    }
+                },
+                width: 640,
+                height: 480
+            });
+
+            try {
+                await this.camera.start();
+                state.cameraReady = true;
+                document.getElementById('loading-tracker').classList.add('hidden');
+            } catch (err) {
+                console.error("Camera access denied or failed", err);
+                alert("Please allow camera access to play this game.");
+            }
+        }
+    };
+
+    const uiManager = {
+        screens: ['menu', 'setup', 'history', 'settings', 'game', 'overlay'],
+        showScreen: function(screenId) {
+            this.screens.forEach(s => {
+                const el = document.getElementById(`screen-${s}`);
+                if(el) {
+                    if(s === screenId) el.classList.remove('hidden');
+                    else el.classList.add('hidden');
+                    if(s === 'game' && s === screenId) el.style.display = 'flex';
+                    else if (s === 'game') el.style.display = 'none';
+                }
+            });
+            if(screenId === 'history') historyManager.renderTable();
+        },
+        setupSelectionListeners: function() {
+            document.querySelectorAll('.btn-setup').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    const type = e.target.getAttribute('data-type');
+                    const val = e.target.getAttribute('data-val');
+                    document.querySelectorAll(`.btn-setup[data-type="${type}"]`).forEach(b => {
+                        b.classList.remove('selected-btn', 'ring-4', 'ring-white');
+                    });
+                    e.target.classList.add('selected-btn', 'ring-4', 'ring-white');
+                    if(type === 'subject') state.setup.subject = val;
+                    if(type === 'grade') state.setup.grade = parseInt(val);
+                    audioManager.playPop();
+                });
+            });
+            document.querySelector('.btn-setup[data-type="subject"][data-val="addition"]').click();
+            document.querySelector('.btn-setup[data-type="grade"][data-val="1"]').click();
+        },
+        updateScoreboard: function() {
+            document.getElementById('ui-red-score').innerText = state.play.redScore;
+            document.getElementById('ui-blue-score').innerText = state.play.blueScore;
+            
+            const rCombo = document.getElementById('ui-red-combo');
+            if(state.play.redStreak >= 2) { rCombo.innerText = `Streak x${state.play.redStreak}!`; rCombo.classList.remove('scale-0'); rCombo.classList.add('scale-100'); }
+            else { rCombo.classList.remove('scale-100'); rCombo.classList.add('scale-0'); }
+
+            const bCombo = document.getElementById('ui-blue-combo');
+            if(state.play.blueStreak >= 2) { bCombo.innerText = `Streak x${state.play.blueStreak}!`; bCombo.classList.remove('scale-0'); bCombo.classList.add('scale-100'); }
+            else { bCombo.classList.remove('scale-100'); bCombo.classList.add('scale-0'); }
+        },
+        showModal: function(title, desc, buttonsHtml) {
+            const content = document.getElementById('overlay-content');
+            content.innerHTML = `
+                <h2 class="text-5xl title-font mb-4 text-white drop-shadow-md">${title}</h2>
+                <p class="text-2xl mb-8 text-gray-200">${desc}</p>
+                <div class="flex gap-4 justify-center w-full">
+                    ${buttonsHtml}
+                </div>
+            `;
+            document.getElementById('screen-overlay').classList.remove('hidden');
+        },
+        hideModal: function() {
+            document.getElementById('screen-overlay').classList.add('hidden');
+        }
+    };
+
+    const historyManager = {
+        getHistory: () => JSON.parse(localStorage.getItem('mathBattleHistory')) || [],
+        saveMatch: function(winner) {
+            const h = this.getHistory();
+            h.unshift({
+                date: new Date().toLocaleString(),
+                red: state.setup.redName,
+                blue: state.setup.blueName,
+                subject: state.setup.subject,
+                grade: state.setup.grade,
+                winner: winner,
+                score: `${state.play.redScore} - ${state.play.blueScore}`
+            });
+            localStorage.setItem('mathBattleHistory', JSON.stringify(h.slice(0, 50)));
+        },
+        renderTable: function() {
+            const h = this.getHistory();
+            const tbody = document.getElementById('history-table-body');
+            tbody.innerHTML = '';
+            if(h.length === 0) { tbody.innerHTML = '<tr><td colspan="6" class="text-center p-4 text-gray-400">No match history yet.</td></tr>'; return; }
+            h.forEach(record => {
+                const tr = document.createElement('tr');
+                tr.className = "border-b border-gray-700/50 hover:bg-white/5 transition";
+                tr.innerHTML = `
+                    <td class="p-3 text-sm">${record.date}</td>
+                    <td class="p-3 font-bold ${record.winner==='RED'?'text-red-400':''}">${record.red}</td>
+                    <td class="p-3 font-bold ${record.winner==='BLUE'?'text-blue-400':''}">${record.blue}</td>
+                    <td class="p-3 text-sm capitalize">Grade ${record.grade} ${record.subject}</td>
+                    <td class="p-3 font-bold text-yellow-400">${record.winner}</td>
+                    <td class="p-3">${record.score}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        },
+        clearHistory: function() { localStorage.removeItem('mathBattleHistory'); this.renderTable(); },
+        exportCSV: function() {
+            const h = this.getHistory(); if(h.length === 0) return;
+            const headers = "Date,Red Team,Blue Team,Subject,Grade,Winner,Score\n";
+            const rows = h.map(r => `"${r.date}","${r.red}","${r.blue}","${r.subject}",${r.grade},"${r.winner}","${r.score}"`).join("\n");
+            const blob = new Blob([headers + rows], {type: 'text/csv'});
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a'); a.href = url; a.download = 'math_battle_history.csv'; a.click(); window.URL.revokeObjectURL(url);
+        },
+        exportJSON: function() {
+            const h = this.getHistory(); if(h.length === 0) return;
+            const blob = new Blob([JSON.stringify(h, null, 2)], {type: 'application/json'});
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a'); a.href = url; a.download = 'math_battle_history.json'; a.click(); window.URL.revokeObjectURL(url);
+        }
+    };
+
+    const game = {
+        startMatch: function() {
+            const rName = document.getElementById('input-red-name').value || 'Red Team';
+            const bName = document.getElementById('input-blue-name').value || 'Blue Team';
+            state.setup.redName = rName; state.setup.blueName = bName;
+            
+            document.getElementById('ui-red-name').innerText = rName.toUpperCase();
+            document.getElementById('ui-blue-name').innerText = bName.toUpperCase();
+
+            state.play.redScore = 0; state.play.blueScore = 0;
+            state.play.redStreak = 0; state.play.blueStreak = 0;
+            state.play.fruits = []; state.play.particles = [];
+            
+            uiManager.updateScoreboard(); uiManager.showScreen('game');
+            audioManager.resume(); audioManager.startBGM();
+
+            state.current = 'PLAYING';
+            this.nextQuestion();
+            if(!state.cameraReady) tracker.init();
+        },
+
+        nextQuestion: function() {
+            if(state.current !== 'PLAYING') return;
+            const q = MathEngine.generateQuestion(state.setup.subject, state.setup.grade);
+            state.play.currentQuestion = q;
+            
+            document.getElementById('ui-question-text').innerText = q.text;
+            document.getElementById('ui-question-desc').innerText = `Grade ${state.setup.grade} • ${state.setup.subject.toUpperCase()}`;
+            
+            const qText = document.getElementById('ui-question-text');
+            qText.classList.remove('animate-pop'); void qText.offsetWidth; qText.classList.add('animate-pop');
+
+            this.spawnFruits();
+        },
+
+        spawnFruits: function() {
+            state.play.fruits = [];
+            const q = state.play.currentQuestion;
+            
+            // Safe zones keep fruits away from UI and baskets
+            const topSafe = canvas.height * 0.15;
+            const midHeight = canvas.height * 0.65; // don't go lower than this so they don't touch baskets
+            const centerGap = 30;
+
+            const leftBounds = { minX: 20, maxX: (canvas.width / 2) - centerGap, minY: topSafe, maxY: midHeight };
+            const rightBounds = { minX: (canvas.width / 2) + centerGap, maxX: canvas.width - 20, minY: topSafe, maxY: midHeight };
+
+            const getRandomPos = (bounds) => {
+                let estR = 50;
+                let minX = bounds.minX + estR; let maxX = bounds.maxX - estR;
+                let minY = bounds.minY + estR; let maxY = bounds.maxY - estR;
+                if(minX >= maxX) { minX = bounds.minX; maxX = bounds.maxX; }
+                if(minY >= maxY) { minY = bounds.minY; maxY = bounds.maxY; }
+                return { x: MathEngine.getRandomInt(minX, maxX), y: MathEngine.getRandomInt(minY, maxY) };
+            };
+            
+            q.options.forEach((opt) => {
+                let pos = getRandomPos(leftBounds);
+                state.play.fruits.push(new Fruit(pos.x, pos.y, opt, opt === q.answer, leftBounds));
+            });
+
+            let rightOptions = [...q.options].sort(() => Math.random() - 0.5);
+            rightOptions.forEach((opt) => {
+                let pos = getRandomPos(rightBounds);
+                state.play.fruits.push(new Fruit(pos.x, pos.y, opt, opt === q.answer, rightBounds));
+            });
+        },
+
+        createExplosion: function(x, y, color) {
+            for(let i=0; i<20; i++) state.play.particles.push(new Particle(x, y, color));
+        },
+        createConfetti: function() {
+            const colors = ['#ff0000', '#00ff00', '#0000ff', '#ffff00', '#ff00ff', '#00ffff'];
+            for(let i=0; i<150; i++) {
+                let p = new Particle(Math.random()*canvas.width, canvas.height * 0.2, colors[Math.floor(Math.random()*colors.length)]);
+                p.vy = (Math.random() - 1) * 10; p.vx = (Math.random() - 0.5) * 20; p.decay = 0.005;
+                state.play.particles.push(p);
+            }
+        },
+
+        handleDrop: function(fruitIndex, fruit, team) {
+            if(state.current !== 'PLAYING') return;
+
+            const isRedTeam = (team === 'red');
+            audioManager.playDrop();
+
+            if (fruit.isCorrect) {
+                audioManager.playCorrect();
+                this.createExplosion(fruit.x, fruit.y, '#00ff00');
+                state.play.particles.push(new FloatingText(fruit.x, fruit.y - 50, "+10", "#00ff00"));
+                
+                if (isRedTeam) {
+                    state.play.redScore += SCORE_CORRECT; state.play.redStreak++; state.play.blueStreak = 0;
+                    if(state.play.redStreak === COMBO_THRESHOLD) {
+                        state.play.redScore += COMBO_BONUS; state.play.particles.push(new FloatingText(baskets.left.x, baskets.left.y - 100, `COMBO +${COMBO_BONUS}!`, "#ffff00"));
+                        state.play.redStreak = 0;
+                    }
+                } else {
+                    state.play.blueScore += SCORE_CORRECT; state.play.blueStreak++; state.play.redStreak = 0;
+                    if(state.play.blueStreak === COMBO_THRESHOLD) {
+                        state.play.blueScore += COMBO_BONUS; state.play.particles.push(new FloatingText(baskets.right.x, baskets.right.y - 100, `COMBO +${COMBO_BONUS}!`, "#ffff00"));
+                        state.play.blueStreak = 0;
+                    }
+                }
+                
+                uiManager.updateScoreboard();
+                this.checkWin();
+                if(state.current === 'PLAYING') this.nextQuestion();
+                
+            } else {
+                audioManager.playWrong();
+                this.createExplosion(fruit.x, fruit.y, '#ff0000');
+                state.play.particles.push(new FloatingText(fruit.x, fruit.y - 50, "-10", "#ff0000"));
+                
+                document.getElementById('game-canvas').classList.remove('animate-shake');
+                void document.getElementById('game-canvas').offsetWidth;
+                document.getElementById('game-canvas').classList.add('animate-shake');
+
+                if (isRedTeam) {
+                    state.play.redScore = Math.max(0, state.play.redScore + SCORE_WRONG); state.play.redStreak = 0;
+                } else {
+                    state.play.blueScore = Math.max(0, state.play.blueScore + SCORE_WRONG); state.play.blueStreak = 0;
+                }
+                
+                uiManager.updateScoreboard();
+                // Remove the wrong fruit so they can't grab it again
+                state.play.fruits.splice(fruitIndex, 1); 
+            }
+        },
+
+        checkWin: function() {
+            if (state.play.redScore >= GAME_WIN_SCORE || state.play.blueScore >= GAME_WIN_SCORE) {
+                state.current = 'END'; audioManager.stopBGM(); audioManager.playVictory(); this.createConfetti();
+                let winner = state.play.redScore >= GAME_WIN_SCORE ? 'RED' : 'BLUE';
+                let winName = winner === 'RED' ? state.setup.redName : state.setup.blueName;
+                let colorClass = winner === 'RED' ? 'text-red-500' : 'text-blue-500';
+                historyManager.saveMatch(winner);
+
+                setTimeout(() => {
+                    uiManager.showModal(
+                        `<span class="${colorClass}">${winName.toUpperCase()} WINS!</span>`,
+                        `Final Score: Red ${state.play.redScore} - ${state.play.blueScore} Blue`,
+                        `<button onclick="game.startMatch()" class="btn-3d bg-green-500 text-white font-bold py-3 px-6 rounded-full text-xl"><i class="fas fa-redo"></i> Play Again</button>
+                         <button onclick="uiManager.showScreen('menu'); uiManager.hideModal();" class="btn-3d bg-gray-600 text-white font-bold py-3 px-6 rounded-full text-xl"><i class="fas fa-home"></i> Main Menu</button>`
+                    );
+                }, 2000);
+            }
+        },
+
+        pause: function() {
+            if(state.current !== 'PLAYING') return;
+            state.current = 'PAUSED'; audioManager.stopBGM();
+            uiManager.showModal("GAME PAUSED", "",
+                `<button onclick="game.resume()" class="btn-3d bg-green-500 text-white font-bold py-3 px-6 rounded-full text-xl"><i class="fas fa-play"></i> Resume</button>
+                 <button onclick="uiManager.showScreen('menu'); uiManager.hideModal();" class="btn-3d bg-red-500 text-white font-bold py-3 px-6 rounded-full text-xl"><i class="fas fa-sign-out-alt"></i> Quit</button>`
+            );
+        },
+        resume: function() { state.current = 'PLAYING'; uiManager.hideModal(); audioManager.startBGM(); },
+
+        loop: function(timestamp) {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            if (state.current === 'PLAYING' || state.current === 'END') {
+                // 1. Draw Video
+                if (videoElement.readyState === 4) {
+                    ctx.save(); ctx.scale(-1, 1);
+                    ctx.drawImage(videoElement, -canvas.width, 0, canvas.width, canvas.height);
+                    ctx.restore();
+                    ctx.fillStyle = 'rgba(0, 0, 0, 0.3)'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+                }
+
+                // 2. Draw Baskets
+                const drawBasket = (b) => {
+                    ctx.save();
+                    ctx.translate(b.x, b.y);
+                    // Glowing background aura
+                    ctx.beginPath(); ctx.arc(0, 0, b.r, 0, Math.PI*2);
+                    let grad = ctx.createRadialGradient(0,0,b.r*0.5, 0,0,b.r);
+                    grad.addColorStop(0, b.team === 'red' ? 'rgba(255,0,0,0.3)' : 'rgba(0,100,255,0.3)');
+                    grad.addColorStop(1, 'transparent');
+                    ctx.fillStyle = grad; ctx.fill();
+                    
+                    // Basket Icon
+                    ctx.font = `${b.r}px Arial`; ctx.textAlign='center'; ctx.textBaseline='middle';
+                    ctx.fillText('🧺', 0, 10);
+                    
+                    // Label
+                    ctx.font = `bold ${b.r*0.25}px 'Fredoka One'`;
+                    ctx.fillStyle = b.team === 'red' ? '#ff4757' : '#1e90ff';
+                    ctx.strokeStyle = 'white'; ctx.lineWidth = 3;
+                    ctx.strokeText(b.team.toUpperCase(), 0, -b.r*0.6);
+                    ctx.fillText(b.team.toUpperCase(), 0, -b.r*0.6);
+                    ctx.restore();
+                };
+                drawBasket(baskets.left);
+                drawBasket(baskets.right);
+
+                // 3. Process Hand Landmarks (Pinch to Grab)
+                state.play.fruits.forEach(f => f.isPinchedThisFrame = false); // reset frame flag
+
+                if (state.handsDetected.length > 0 && state.current === 'PLAYING') {
+                    const pinchThreshold = canvas.width * 0.05; // 5% of screen width
+
+                    state.handsDetected.forEach((landmarks, hIdx) => {
+                        const indexTip = landmarks[8];
+                        const thumbTip = landmarks[4];
+                        
+                        const hx = (1 - indexTip.x) * canvas.width;
+                        const hy = indexTip.y * canvas.height;
+                        const thx = (1 - thumbTip.x) * canvas.width;
+                        const thy = thumbTip.y * canvas.height;
+
+                        const pinchDist = Math.sqrt(Math.pow(hx - thx, 2) + Math.pow(hy - thy, 2));
+                        const isPinching = pinchDist < pinchThreshold;
+                        
+                        // Draw hand pointers
+                        ctx.beginPath();
+                        ctx.moveTo(hx, hy); ctx.lineTo(thx, thy);
+                        ctx.strokeStyle = isPinching ? 'yellow' : 'rgba(255,255,255,0.5)';
+                        ctx.lineWidth = isPinching ? 5 : 2;
+                        ctx.stroke();
+
+                        ctx.beginPath(); ctx.arc(hx, hy, 8, 0, 2*Math.PI);
+                        ctx.fillStyle = isPinching ? 'yellow' : 'white'; ctx.fill();
+                        ctx.beginPath(); ctx.arc(thx, thy, 8, 0, 2*Math.PI); ctx.fill();
+
+                        if (isPinching) {
+                            // Find if already holding something
+                            let heldFruit = state.play.fruits.find(f => f.heldBy === hIdx);
+                            
+                            if (!heldFruit) {
+                                // Try to grab nearest
+                                let closest = null; let minDist = Infinity;
+                                state.play.fruits.forEach(f => {
+                                    if (f.heldBy === null) {
+                                        let cx = (hx + thx) / 2; let cy = (hy + thy) / 2;
+                                        let d = Math.sqrt(Math.pow(cx - f.x, 2) + Math.pow(cy - f.y, 2));
+                                        if (d < f.radius * 1.2 && d < minDist) { closest = f; minDist = d; }
+                                    }
+                                });
+                                if (closest) {
+                                    closest.heldBy = hIdx; heldFruit = closest;
+                                    audioManager.playGrab();
+                                }
+                            }
+
+                            if (heldFruit) {
+                                // Snap fruit to midpoint of pinch
+                                heldFruit.x = (hx + thx) / 2;
+                                heldFruit.y = (hy + thy) / 2;
+                                heldFruit.vx = 0; heldFruit.vy = 0;
+                                heldFruit.isPinchedThisFrame = true;
+                            }
+                        }
+                    });
+                }
+
+                // 4. Handle Fruit Drops
+                for (let i = state.play.fruits.length - 1; i >= 0; i--) {
+                    let f = state.play.fruits[i];
+                    if (f.heldBy !== null && !f.isPinchedThisFrame && state.current === 'PLAYING') {
+                        // Just Dropped!
+                        f.heldBy = null;
+                        
+                        // Check if dropped inside baskets
+                        const distToLeft = Math.sqrt(Math.pow(f.x - baskets.left.x, 2) + Math.pow(f.y - baskets.left.y, 2));
+                        const distToRight = Math.sqrt(Math.pow(f.x - baskets.right.x, 2) + Math.pow(f.y - baskets.right.y, 2));
+                        
+                        if (distToLeft < baskets.left.r) {
+                            game.handleDrop(i, f, 'red');
+                        } else if (distToRight < baskets.right.r) {
+                            game.handleDrop(i, f, 'blue');
+                        } else {
+                            // Dropped outside, restore physics
+                            f.vx = (Math.random() - 0.5) * 4;
+                            f.vy = (Math.random() - 0.5) * 4;
+                        }
+                    }
+                }
+
+                // 5. Draw Fruits
+                state.play.fruits.forEach(f => {
+                    if(state.current === 'PLAYING') f.update();
+                    f.draw(ctx);
+                });
+
+                // 6. Draw Particles
+                for (let i = state.play.particles.length - 1; i >= 0; i--) {
+                    let p = state.play.particles[i];
+                    p.update(); p.draw(ctx);
+                    if (p.life <= 0) state.play.particles.splice(i, 1);
+                }
+            }
+
+            requestAnimationFrame((ts) => game.loop(ts));
+        }
+    };
+
+    function toggleFullscreen() {
+        if (!document.fullscreenElement) {
+            document.documentElement.requestFullscreen().catch(err => {
+                console.log(`Error attempting to enable full-screen mode: ${err.message}`);
+            });
+        } else {
+            if (document.exitFullscreen) document.exitFullscreen();
+        }
+    }
+
+    window.onload = function() {
+        uiManager.setupSelectionListeners();
+        requestAnimationFrame((ts) => game.loop(ts));
+        document.body.addEventListener('click', () => { audioManager.resume(); }, { once: true });
+    };
+
+</script>
+</body>
+</html>
